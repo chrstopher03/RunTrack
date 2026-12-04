@@ -1,13 +1,13 @@
 {
-  "name": "RunTrack X — Running & Cycling",
+  "name": "RunTrack Somoto — Madriz",
   "short_name": "RunTrack",
-  "description": "App deportiva para correr, ciclismo, GPS, rutas y seguimiento de progreso.",
+  "description": "Rutas y entrenamiento GPS limitado a Somoto, Madriz, Nicaragua.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#070b10",
-  "theme_color": "#070b10",
+  "background_color": "#071019",
+  "theme_color": "#071019",
   "icons": [
     {
       "src": "icon.svg",
