@@ -33,7 +33,7 @@
 </section>
 </main>
 <aside class="side">
-<section class="panel section mapsection" id="mapsection"><div class="sectionhead"><h2>Mapa de Somoto</h2><span class="tag">MADRIZ · NI</span></div><div id="map" class="mapbox"></div><div class="maptools"><button class="btn secondary" id="locate">◎ MI UBICACIÓN</button><button class="btn secondary" id="center">⌖ CENTRAR SOMOTO</button></div><p class="hint" id="mapHint">Mapa limitado a la zona de Somoto. Activa ubicación para ver tu posición.</p></section>
+<section class="panel section mapsection" id="mapsection"><div class="sectionhead"><h2>Mapa de Somoto</h2><span class="tag">MADRIZ · NI</span></div><div class="fields" style="margin-bottom:10px"><label class="field full">BUSCAR EN SOMOTO<input id="geoSearch" list="geoSuggestions" placeholder="Barrio, comunidad, calle o lugar de referencia"><datalist id="geoSuggestions"></datalist></label></div><div class="routebuttons" style="margin:0 0 10px"><button class="btn cyan" id="geoFind">⌕ BUSCAR LUGAR</button><button class="btn secondary" id="showPois">◎ PUNTOS DE INTERÉS</button></div><div id="map" class="mapbox"></div><div class="maptools"><button class="btn secondary" id="locate">◎ MI UBICACIÓN</button><button class="btn secondary" id="center">⌖ CENTRAR SOMOTO</button></div><p class="hint" id="mapHint">Mapa limitado a la zona de Somoto. Activa ubicación para ver tu posición.</p></section>
 <section class="panel section"><div class="sectionhead"><h3>Crear ruta tocando el mapa</h3><span class="tag">DISEÑO MANUAL</span></div><label class="field">NOMBRE<input id="manualName" placeholder="Ruta del parque"></label><div class="routebuttons"><button class="btn cyan" id="draw">＋ DIBUJAR PUNTOS</button><button class="btn secondary" id="undo">↶ DESHACER</button><button class="btn primary" id="saveManual">GUARDAR RUTA</button></div><p class="hint" id="manualInfo">Activa dibujar y toca el mapa para añadir puntos dentro de Somoto.</p></section>
 <section class="panel section"><div class="sectionhead"><h3>Entrenador</h3><span class="tag">MOTIVACIÓN</span></div><div class="status" id="coachQuote">Cada paso cuenta. Empieza a tu ritmo y disfruta el camino.</div><div class="fields"><label class="field">NIVEL<select id="level"><option>Principiante</option><option>Intermedio</option><option>Avanzado</option></select></label><label class="field">META<select id="goal"><option>Mejorar condición</option><option>5 kilómetros</option><option>10 kilómetros</option><option>Resistencia</option></select></label></div><div class="routebuttons"><button class="btn primary" id="coach">ACTIVAR VOZ</button><button class="btn secondary" id="testVoice">PROBAR VOZ</button></div></section>
 </aside></div>
@@ -49,9 +49,11 @@
 <script>
 (()=>{'use strict';
 const $=id=>document.getElementById(id), CENTER=[13.48159,-86.59091];
-// Somoto urban search/map envelope. It intentionally excludes distant towns and other countries.
-const BOUNDS=L.latLngBounds([13.405,-86.675],[13.555,-86.505]);
+// Extensión de referencia del municipio de Somoto (rectángulo de búsqueda; no es un límite catastral oficial).
+// La búsqueda se valida además por país y por la referencia Somoto/Madriz.
+const BOUNDS=L.latLngBounds([13.423459,-86.760984],[13.664493,-86.508289]);
 const STORE={routes:'rts_routes_somoto',history:'rts_history_somoto',goal:'rts_week_goal'};
+let geoData={barrios:[],communities:[],streets:[],pois:[]},poiLayer=null,lastGeocodeAt=0;
 const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'[]')}catch{return[]}},write=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 let map,routeLayer=null,routePins=[],manual=[],manualLine=null,drawMode=false,watchId=null,clock=null,active=false,paused=false,startAt=0,elapsed=0,meters=0,lastPos=null,gpsTrack=[],activity='run',coachOn=false,currentRoute=null,gpsStart=null;
 const say=t=>{if(!('speechSynthesis'in window))return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='es-NI';speechSynthesis.speak(u)};
@@ -59,25 +61,39 @@ const fmt=ms=>{let s=Math.floor(ms/1000);return String(Math.floor(s/60)).padStar
 function setStatus(t,ok=false){$('routeStatus').textContent=t;$('routeStatus').classList.toggle('ok',ok)}
 function inside(lat,lon){return BOUNDS.contains([lat,lon])}
 function initMap(){
- map=L.map('map',{minZoom:11,maxZoom:19,maxBounds:BOUNDS,maxBoundsViscosity:1,zoomControl:true}).setView(CENTER,14);
+ map=L.map('map',{minZoom:9,maxZoom:19,maxBounds:BOUNDS,maxBoundsViscosity:.85,zoomControl:true}).setView(CENTER,14);
  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors',noWrap:true}).addTo(map);
  manualLine=L.polyline([],{color:'#63d9ed',weight:5,dashArray:'7 8'}).addTo(map);
  map.on('click',e=>{if(!drawMode)return;if(!inside(e.latlng.lat,e.latlng.lng)){ $('manualInfo').textContent='Ese punto está fuera del área permitida de Somoto.';return;}manual.push([e.latlng.lat,e.latlng.lng]);manualLine.setLatLngs(manual);$('manualInfo').textContent=`${manual.length} puntos · ${lineKm(manual).toFixed(2)} km aproximados`;});
  setTimeout(()=>map.invalidateSize(),250);
+ loadGeoData();
+}
+async function loadGeoData(){
+ try{const r=await fetch('./geodata-somoto.json');if(!r.ok)throw Error('');geoData=await r.json();
+ const dl=$('geoSuggestions');[...geoData.barrios,...geoData.communities,...geoData.streets,...geoData.pois.map(x=>x.name)].forEach(n=>{let o=document.createElement('option');o.value=n;dl.appendChild(o)});
+ $('mapHint').textContent=`Base local cargada: ${geoData.barrios.length} barrios documentados, ${geoData.communities.length} comunidades/localidades, ${geoData.streets.length} calles y ${geoData.pois.length} puntos de interés. La precisión depende de la cartografía disponible.`;
+ }catch(e){$('mapHint').textContent='No se pudo cargar la base local. La búsqueda en línea sigue disponible.'}
 }
 async function geocode(query){
  const q=query+', Somoto, Madriz, Nicaragua';
- const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&countrycodes=ni&viewbox=-86.675,13.555,-86.505,13.405&bounded=1&q='+encodeURIComponent(q);
- const res=await fetch(url,{headers:{'Accept-Language':'es'}});
+ const url='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=12&addressdetails=1&countrycodes=ni&viewbox=-86.760984,13.664493,-86.508289,13.423459&bounded=1&q='+encodeURIComponent(q);
+ const wait=Math.max(0,1100-(Date.now()-lastGeocodeAt));if(wait)await new Promise(resolve=>setTimeout(resolve,wait));lastGeocodeAt=Date.now();
+ const res=await fetch(url,{headers:{'Accept-Language':'es'} });
  if(!res.ok)throw Error('El buscador de direcciones no respondió. Intenta nuevamente.');
  const results=await res.json();
- const match=results.find(x=>inside(+x.lat,+x.lon)&&(/somoto/i.test(x.display_name)||/madriz/i.test(x.display_name)));
- if(!match)throw Error('No encontré esa dirección dentro de Somoto. Prueba con el nombre del barrio, calle o punto de referencia y agrega “Somoto”.');
+ const match=results.find(x=>inside(+x.lat,+x.lon)&&(/somoto/i.test(x.display_name)||/madriz/i.test(x.display_name))&&/nicaragua/i.test(x.display_name));
+ if(!match)throw Error('No encontré esa dirección dentro del municipio de Somoto. Prueba el nombre completo del barrio, comunidad, calle o punto de referencia.');
  return {lat:+match.lat,lon:+match.lon,label:match.display_name};
 }
+async function searchGeoPlace(){const q=$('geoSearch').value.trim();if(!q)return;$('geoFind').disabled=true;$('geoFind').textContent='BUSCANDO…';try{const p=await geocode(q);map.setView([p.lat,p.lon],17);L.marker([p.lat,p.lon]).addTo(map).bindPopup('<b>'+escapeHtml(q)+'</b><br>'+escapeHtml(p.label)).openPopup();$('mapHint').textContent='Lugar encontrado dentro de Somoto: '+p.label;}catch(e){$('mapHint').textContent=e.message;}finally{$('geoFind').disabled=false;$('geoFind').textContent='⌕ BUSCAR LUGAR'}}
+async function showPointsOfInterest(){if(poiLayer)map.removeLayer(poiLayer);poiLayer=L.layerGroup().addTo(map);$('mapHint').textContent='Ubicando puntos de interés en el mapa…';let count=0;for(const p of geoData.pois){try{const g=await geocode(p.name);L.marker([g.lat,g.lon]).bindPopup('<b>'+escapeHtml(p.name)+'</b><br>'+escapeHtml(p.type)+'<br>'+escapeHtml(g.label)).addTo(poiLayer);count++;}catch(e){}}
+ if(count)map.fitBounds(poiLayer.getBounds(),{padding:[20,20],maxZoom:14});$('mapHint').textContent=`${count} de ${geoData.pois.length} puntos de interés ubicados. Los que no aparezcan no tienen una coordenada verificable en el geocodificador.`;
+}
+$('geoFind').onclick=searchGeoPlace;$('geoSearch').addEventListener('keydown',e=>{if(e.key==='Enter')searchGeoPlace()});$('showPois').onclick=showPointsOfInterest;
+
 function clearRouteLayers(){if(routeLayer)map.removeLayer(routeLayer);routeLayer=null;routePins.forEach(p=>map.removeLayer(p));routePins=[];currentRoute=null;$('routeStats').hidden=true}
 async function buildRoute(from,to,mode){
- const [a,b]=await Promise.all([geocode(from),geocode(to)]);
+ const a=await geocode(from);const b=await geocode(to);
  if(!inside(a.lat,a.lon)||!inside(b.lat,b.lon))throw Error('La salida y el destino deben estar dentro de Somoto.');
  // OSRM public routing uses a road-driving profile. It is not turn-by-turn pedestrian/cycle navigation.
  const url=`https://router.project-osrm.org/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson&steps=true`;
