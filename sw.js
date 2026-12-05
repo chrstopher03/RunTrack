@@ -1,1 +1,38 @@
-const CACHE='runtrack-somoto-v2';const FILES=['./','./index.html','./manifest.json','./icon.svg'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(fetch(e.request).then(r=>{if(r.ok&&new URL(e.request.url).origin===location.origin){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));}return r;}).catch(()=>caches.match(e.request).then(c=>c||caches.match('./index.html'))));});
+const CACHE='runtrack-somoto-v5';
+const CORE=['./','./index.html','./manifest.json','./geodata-somoto.json','./icon.svg'];
+self.addEventListener('install',event=>{
+  event.waitUntil((async()=>{
+    const cache=await caches.open(CACHE);
+    await Promise.all(CORE.map(async url=>{
+      try{const response=await fetch(url,{cache:'reload'});if(response.ok)await cache.put(url,response);}
+      catch(error){/* La instalación continúa aunque un recurso opcional falle. */}
+    }));
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('activate',event=>{
+  event.waitUntil((async()=>{
+    const keys=await caches.keys();
+    await Promise.all(keys.filter(key=>key.startsWith('runtrack-somoto-')&&key!==CACHE).map(key=>caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  if(request.method!=='GET')return;
+  const url=new URL(request.url);
+  if(url.origin!==self.location.origin)return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(CACHE);
+    const cached=await cache.match(request);
+    if(cached)return cached;
+    try{
+      const response=await fetch(request);
+      if(response.ok)cache.put(request,response.clone());
+      return response;
+    }catch(error){
+      if(request.mode==='navigate')return (await cache.match('./index.html'))||Response.error();
+      return cached||Response.error();
+    }
+  })());
+});

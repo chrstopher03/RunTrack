@@ -1,7 +1,7 @@
 {
-  "name": "RunTrack Somoto — Madriz",
-  "short_name": "RunTrack",
-  "description": "Rutas y entrenamiento GPS limitado a Somoto, Madriz, Nicaragua.",
+  "name": "RunTrack Somoto — Plataforma Deportiva",
+  "short_name": "RunTrack Somoto",
+  "description": "Plataforma deportiva con perfiles, entrenamientos GPS, objetivos, estadísticas, récords y mapas de Somoto.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
